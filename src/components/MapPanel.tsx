@@ -1,63 +1,112 @@
-import MapChart, { type Mode } from "@/components/MapChart";
+import { Activity, AudioLines, CheckCircle2, Trophy } from "lucide-react";
+import MapChart from "./MapChart";
+import { regionLabel } from "@/shared/formatRegion";
 import pingTargets from "@/shared/pingTargets";
-import type { TestState } from "@/shared/testState";
+import type { PingResults } from "@/shared/shareTypes";
+import { getBestTargetIndex, type TestState } from "@/shared/testState";
+import type { useSharedSnapshot } from "@/shared/useSharedSnapshot";
 
 type Props = {
-  mode: Mode;
+  userLocation?: [number, number];
+  locationError?: string;
+  pingResults: PingResults;
   testState: TestState;
-  loadingSharedSnapshot?: boolean;
-  sharedSnapshotError?: string;
+  shared?: ReturnType<typeof useSharedSnapshot>;
 };
 
 export default function MapPanel({
-  mode,
+  userLocation,
+  locationError,
+  pingResults,
   testState,
-  loadingSharedSnapshot = false,
-  sharedSnapshotError,
+  shared,
 }: Props) {
+  const running = testState.type === "running";
+  const complete = testState.type === "complete";
+  const bestIndex = complete
+    ? testState.bestTargetIndex
+    : getBestTargetIndex(pingResults);
+  const best = bestIndex === undefined ? undefined : pingTargets[bestIndex];
+  const active = running
+    ? pingTargets[testState.currentTargetIndex]
+    : complete && testState.selectedTargetIndex !== undefined
+      ? pingTargets[testState.selectedTargetIndex]
+      : best;
+  const result = active && pingResults[active.id];
+  const measured = result && !result.error ? result : undefined;
+  const count = running
+    ? testState.currentTargetIndex + 1
+    : Object.keys(pingResults).length;
+  const activeName = active ? regionLabel(active.name) : "";
+  let title = count ? "Test stopped" : "Ready to test";
+  if (shared?.status === "error") title = shared.message;
+  else if (shared?.status === "loading") title = "Loading results…";
+  else if (running) title = `Testing ${activeName}…`;
+  else if (complete)
+    title = `${shared ? "Shared results" : "Test complete"} · ${activeName}`;
+  else if (testState.type === "all-failed") title = "No servers reached";
+
   return (
-    <div
-      className="flex-1 min-h-[300px] lg:min-h-0 relative border-r-2"
-      style={{ borderColor: "var(--border-primary)" }}
-    >
-      <MapChart mode={mode} />
-      {loadingSharedSnapshot && (
-        <div
-          className="absolute top-3 left-3 border-2 border-cyan-500 px-3 py-2 text-xs text-cyan-300 font-pixel uppercase"
-          style={{ backgroundColor: "var(--bg-primary)", opacity: 0.95 }}
-        >
-          Loading shared snapshot...
+    <section className="overview" aria-label="Test overview">
+      <MapChart
+        userLocation={userLocation}
+        locationError={locationError}
+        focusedId={measured?.dc_id}
+        pingResults={pingResults}
+      />
+      <div className="readings panel">
+        <div className="progress-heading">
+          <h2 role="status">
+            {running && (
+              <span className="equalizer" aria-hidden>
+                <i />
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
+            {complete && <CheckCircle2 className="success" />}
+            {title}
+          </h2>
+          {shared?.status !== "error" && (
+            <span>
+              <b>{count}</b> / {pingTargets.length} regions
+            </span>
+          )}
         </div>
-      )}
-      {sharedSnapshotError && (
-        <div
-          className="absolute top-3 left-3 right-3 border-2 border-red-500 px-3 py-2 text-xs text-red-300 font-pixel uppercase"
-          style={{ backgroundColor: "rgba(69, 10, 10, 0.9)" }}
-        >
-          {sharedSnapshotError}
-        </div>
-      )}
-      {testState.type === "running" && (
-        <div
-          className="absolute top-3 left-3 border-2 border-cyan-500 px-3 py-2 flex items-center gap-3"
-          style={{ backgroundColor: "var(--bg-primary)", opacity: 0.95 }}
-        >
-          <div className="flex gap-1">
-            <span className="w-2 h-2 bg-cyan-400 animate-pulse"></span>
-            <span
-              className="w-2 h-2 bg-cyan-400 animate-pulse"
-              style={{ animationDelay: "0.2s" }}
-            ></span>
-            <span
-              className="w-2 h-2 bg-cyan-400 animate-pulse"
-              style={{ animationDelay: "0.4s" }}
-            ></span>
+        <progress
+          aria-label="Regions tested"
+          value={count}
+          max={pingTargets.length}
+        />
+        <dl className="metrics">
+          <div>
+            <dt>
+              <Activity /> Ping
+            </dt>
+            <dd>
+              {measured ? Math.round(measured.latencyAvg) : "—"}{" "}
+              <small>ms</small>
+            </dd>
           </div>
-          <span className="text-xs text-cyan-400 font-pixel uppercase">
-            PINGING {pingTargets[testState.currentTargetIndex]?.name}...
-          </span>
-        </div>
-      )}
-    </div>
+          <div>
+            <dt>
+              <AudioLines /> Jitter
+            </dt>
+            <dd>
+              {measured ? measured.latencyJitter.toFixed(1) : "—"}{" "}
+              <small>ms</small>
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <Trophy /> Best region
+            </dt>
+            <dd>{best ? regionLabel(best.name) : "—"}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
   );
 }

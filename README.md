@@ -13,6 +13,13 @@ npm i
 npm run dev
 ```
 
+## Screenshot and interaction tests
+
+Run `npx playwright install chromium` once after installing dependencies, then `npm test`.
+Playwright starts Vite on port 4317 and simulates location, latency and sharing requests.
+The checked-in screenshots use Chromium on Linux. Run `npm test -- --update-snapshots`
+on Linux and review the changed screenshots after intentional design changes.
+
 ## Cloudflare Worker sharing
 
 This project now follows Cloudflare's recommended SPA pattern:

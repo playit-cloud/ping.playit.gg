@@ -166,7 +166,7 @@ export const testPings = async (
       }
 
       current.clientIpChanged =
-        (await testPing(target)).clientIp != initPingTest.clientIp;
+        (await testPing(target, opts?.signal)).clientIp != initPingTest.clientIp;
       return current;
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {

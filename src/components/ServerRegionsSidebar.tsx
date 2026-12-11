@@ -1,201 +1,194 @@
-import datacenters from "@/shared/pingDcs";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Search,
+  Trophy,
+  X,
+} from "lucide-react";
 import pingTargets from "@/shared/pingTargets";
-import { formatRegion } from "@/shared/formatRegion";
+import { formatRegion, regionLabel } from "@/shared/formatRegion";
 import type { PingResults } from "@/shared/shareTypes";
 import type { TestState } from "@/shared/testState";
+import RegionIcon from "./RegionIcon";
 
 type Props = {
   pingResults: PingResults;
   testState: TestState;
-  isViewingSharedResult?: boolean;
-  sharedUrl?: string;
   onSelectTarget: (index: number) => void;
 };
+
+const columns = { name: "Region", latencyAvg: "Ping", latencyJitter: "Jitter" };
+type Column = keyof typeof columns;
+const rows = pingTargets.map((target, index) => ({
+  index,
+  id: target.id,
+  name: regionLabel(target.name),
+}));
 
 export default function ServerRegionsSidebar({
   pingResults,
   testState,
-  isViewingSharedResult = false,
-  sharedUrl,
   onSelectTarget,
 }: Props) {
+  const [sort, setSort] = useState<{ key: Column; direction: number }>();
+  const [query, setQuery] = useState<string>();
+  const list = useRef<HTMLDivElement>(null);
+  const runningIndex =
+    testState.type === "running" ? testState.currentTargetIndex : undefined;
+  const complete = testState.type === "complete";
+  const focusedIndex = complete
+    ? (testState.selectedTargetIndex ?? testState.bestTargetIndex)
+    : runningIndex;
+
+  useEffect(() => {
+    const container = list.current;
+    const row = container?.querySelector<HTMLElement>(
+      '.testing, [aria-pressed="true"]',
+    );
+    if (!container || !row || sort || query) return;
+    const observer = new ResizeObserver(() => {
+      if (
+        row.offsetTop < container.scrollTop ||
+        row.offsetTop + row.offsetHeight >
+          container.scrollTop + container.clientHeight
+      ) {
+        container.scrollTop = row.offsetTop - container.clientHeight / 2;
+      }
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [focusedIndex, sort, query]);
+
+  const visible = rows.filter(
+    (row) =>
+      !query ||
+      formatRegion(row.id).toLowerCase().includes(query.toLowerCase()) ||
+      row.name.toLowerCase().includes(query.toLowerCase()),
+  );
+  if (sort) {
+    const { key, direction } = sort;
+    visible.sort((a, b) => {
+      if (key === "name") return direction * a.name.localeCompare(b.name);
+      const left = pingResults[a.id];
+      const right = pingResults[b.id];
+      if (!left || left.error) return right && !right.error ? 1 : 0;
+      if (!right || right.error) return -1;
+      return direction * (left[key] - right[key]);
+    });
+  }
+
   return (
-    <div
-      className="w-full lg:w-[420px] border-t-2 lg:border-t-0 overflow-y-auto"
-      style={{
-        backgroundColor: "var(--bg-secondary)",
-        borderColor: "var(--border-primary)",
-      }}
-    >
-      <div className="p-3">
-        <div
-          className="flex items-center gap-2 mb-3 text-xs uppercase tracking-widest border-b pb-2 text-zinc-400"
-          style={{ borderColor: "var(--border-primary)" }}
-        >
-          <span className="text-lime-400">//</span>{" "}
-          <span className="font-pixel text-[10px]">SERVER REGIONS</span>
-        </div>
-        {isViewingSharedResult && sharedUrl && (
-          <div
-            className="mb-3 border border-cyan-700 px-3 py-2"
-            style={{ backgroundColor: "rgba(8, 47, 73, 0.55)" }}
-          >
-            <div className="font-pixel text-[8px] uppercase tracking-widest text-cyan-300">
-              Shared snapshot loaded
-            </div>
-            <div className="mt-1 text-xs font-mono text-cyan-100 break-all">
-              {sharedUrl}
-            </div>
-          </div>
+    <section className="regions panel" aria-label="Server regions">
+      <div className="regions-heading">
+        {query === undefined ? (
+          <h2>
+            Server regions <span>{pingTargets.length}</span>
+          </h2>
+        ) : (
+          <input
+            type="search"
+            placeholder="Search regions"
+            aria-label="Search regions"
+            autoFocus
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setQuery(undefined);
+            }}
+          />
         )}
-        <div className="space-y-2">
-          {pingTargets.map((target, index) => {
-            const isActive =
-              testState.type === "running" &&
-              testState.currentTargetIndex === index;
-            const isSelected =
-              testState.type === "complete" &&
-              testState.selectedTargetIndex === index;
-            const isBest =
-              testState.type === "complete" &&
-              testState.bestTargetIndex === index;
-            const hasResults = !!pingResults[target.id];
-            const hasFailed = !!pingResults[target.id]?.error;
-
-            const cardStyle = {
-              backgroundColor: "var(--bg-card)",
-              borderColor: "var(--border-primary)",
-            };
-            let cardClasses = "hover:border-opacity-80";
-            let statusIndicator = null;
-            let badge = null;
-
-            if (hasFailed) {
-              cardClasses =
-                "border-l-4 border-l-red-500 border-t border-r border-b border-red-900";
-              badge = (
-                <span className="text-[10px] font-pixel bg-red-600 text-white px-2 py-0.5 uppercase">
-                  FAILED
-                </span>
-              );
-            } else if (isActive) {
-              cardClasses = "border-l-[6px] border-t border-r border-b";
-              statusIndicator = (
-                <span className="text-orange-400 text-[10px] font-pixel animate-pulse">
-                  ● ACTIVE
-                </span>
-              );
-            } else if (isSelected) {
-              cardClasses =
-                "border-l-4 border-l-cyan-400 border-t border-r border-b border-cyan-700";
-              badge = (
-                <span className="text-[10px] font-pixel bg-cyan-600 text-white px-2 py-0.5 uppercase">
-                  SELECTED
-                </span>
-              );
-            } else if (isBest) {
-              cardClasses =
-                "border-l-4 border-l-lime-400 border-t border-r border-b border-lime-800";
-              badge = (
-                <span className="text-[10px] font-pixel bg-lime-600 text-black px-2 py-0.5 uppercase">
-                  ★ BEST
-                </span>
-              );
-            }
-
-            let dcName = "---";
-            const dcId = pingResults[target.id]?.dc_id;
-            if (dcId) {
-              dcName = datacenters.find((dc) => dc.id === dcId)?.name || "---";
-            }
-
-            const latency = pingResults[target.id]?.latencyAvg;
-            const jitter = pingResults[target.id]?.latencyJitter;
-            const onClick =
-              testState.type === "complete"
-                ? () => onSelectTarget(index)
-                : undefined;
-
-            return (
-              <div
-                key={target.id}
-                className={`border p-3 ${cardClasses} ${testState.type === "complete" ? "cursor-pointer hover:brightness-110" : ""}`}
-                style={cardStyle}
-                onClick={onClick}
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-pixel text-white uppercase text-[10px] tracking-wide">
-                    {formatRegion(target.name)}
-                  </span>
-                  {statusIndicator}
-                  {badge}
-                </div>
-
-                {hasFailed ? (
-                  <div className="text-xs text-red-400 font-mono">
-                    ✕ {pingResults[target.id].error}
-                  </div>
-                ) : hasResults ? (
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <div
-                      className="p-2 border"
-                      style={{
-                        backgroundColor: "var(--bg-primary)",
-                        borderColor: "var(--border-primary)",
-                      }}
-                    >
-                      <div className="font-pixel text-[8px] mb-1 text-zinc-500">
-                        PING
-                      </div>
-                      <div className="text-lg font-mono font-bold text-lime-400 tabular-nums">
-                        {latency ? Math.round(latency) : "---"}
-                        <span className="text-xs ml-0.5 text-zinc-500">ms</span>
-                      </div>
-                    </div>
-                    <div
-                      className="p-2 border"
-                      style={{
-                        backgroundColor: "var(--bg-primary)",
-                        borderColor: "var(--border-primary)",
-                      }}
-                    >
-                      <div className="font-pixel text-[8px] mb-1 text-zinc-500">
-                        JITTER
-                      </div>
-                      <div className="text-lg font-mono font-bold text-cyan-400 tabular-nums">
-                        {jitter
-                          ? (Math.round(jitter * 10) / 10).toFixed(1)
-                          : "---"}
-                        <span className="text-xs ml-0.5 text-zinc-500">ms</span>
-                      </div>
-                    </div>
-                    <div
-                      className="p-2 border col-span-1"
-                      style={{
-                        backgroundColor: "var(--bg-primary)",
-                        borderColor: "var(--border-primary)",
-                      }}
-                    >
-                      <div className="font-pixel text-[8px] mb-1 text-zinc-500">
-                        DC
-                      </div>
-                      <div className="text-sm font-mono font-bold text-orange-400 truncate">
-                        {dcName.split(" ")[0]}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-xs font-mono text-zinc-500">
-                    {testState.type === "waiting"
-                      ? "> awaiting_test..."
-                      : "> pending..."}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <button
+          className="icon-button"
+          aria-label={query === undefined ? "Search regions" : "Close search"}
+          onClick={() => setQuery(query === undefined ? "" : undefined)}
+        >
+          {query === undefined ? <Search /> : <X />}
+        </button>
       </div>
-    </div>
+      <div className="region-grid column-labels">
+        {(Object.keys(columns) as Column[]).map((key) => {
+          const current = sort?.key === key;
+          const Icon = !current
+            ? ArrowUpDown
+            : sort.direction === 1
+              ? ArrowUp
+              : ArrowDown;
+          return (
+            <button
+              key={key}
+              aria-pressed={current}
+              onClick={() => {
+                setSort(
+                  current && sort.direction === -1
+                    ? undefined
+                    : { key, direction: current ? -1 : 1 },
+                );
+                if (list.current) list.current.scrollTop = 0;
+              }}
+            >
+              {columns[key]} <Icon />
+            </button>
+          );
+        })}
+      </div>
+      <div
+        className="region-list"
+        ref={list}
+        tabIndex={0}
+        aria-label="Region measurements"
+      >
+        {!visible.length && <p>No matching regions</p>}
+        {visible.map(({ index, id, name }) => {
+          const result = pingResults[id];
+          const active = index === runningIndex;
+          const selected =
+            complete &&
+            (testState.selectedTargetIndex ?? testState.bestTargetIndex) ===
+              index;
+          const best = complete && testState.bestTargetIndex === index;
+          const ping =
+            result && !result.error ? Math.round(result.latencyAvg) : undefined;
+          return (
+            <button
+              key={id}
+              disabled={!complete || ping === undefined}
+              className={`region-grid region-row ${active ? "testing" : ""}`}
+              aria-pressed={selected}
+              title={result?.error || result?.dc || formatRegion(id)}
+              onClick={() => onSelectTarget(index)}
+            >
+              <span className="region-name">
+                <RegionIcon id={id} />
+                {name}
+                {best && <Trophy aria-label="Best region" size={15} />}
+              </span>
+              {result?.error ? (
+                <span className="error">Failed</span>
+              ) : ping === undefined ? (
+                <>
+                  <span>{active ? "…" : "—"}</span>
+                  <span>—</span>
+                </>
+              ) : (
+                <>
+                  <span
+                    className={
+                      ping < 80 ? "success" : ping < 150 ? "fair" : "slow"
+                    }
+                  >
+                    {ping} <small>ms</small>
+                  </span>
+                  <span className="jitter">
+                    {result.latencyJitter.toFixed(1)} <small>ms</small>
+                  </span>
+                </>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
