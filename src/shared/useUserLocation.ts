@@ -10,44 +10,40 @@ export function useUserLocation() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const signal = controller.signal;
-
+    const timer = setTimeout(() => controller.abort(), 4000);
+    let disposed = false;
     (async () => {
       try {
         const res = await fetch(
           "https://ipv4-check-perf.radar.cloudflare.com/api/info",
-          { signal },
+          { signal: controller.signal },
         );
-        const json = (await res.json()) as {
-          latitude?: string;
-          longitude?: string;
-        };
-
+        const { latitude, longitude } = await res.json();
         if (
-          typeof json.latitude === "string" &&
-          typeof json.longitude === "string"
+          res.ok &&
+          typeof latitude === "string" &&
+          typeof longitude === "string" &&
+          latitude.trim() &&
+          longitude.trim() &&
+          Math.abs(+latitude) <= 90 &&
+          Math.abs(+longitude) <= 180
         ) {
-          setState({ userLocation: [+json.longitude, +json.latitude] });
+          setState({ userLocation: [+longitude, +latitude] });
           return;
         }
-
-        console.log("Cloudflare Response: ", json);
-        setState({ error: "failed to get your location details from Cloudflare" });
-      } catch (error) {
-        if (signal.aborted) {
-          return;
-        }
-
-        setState({
-          error:
-            error instanceof Error
-              ? error.message
-              : "failed to get your location details from Cloudflare",
-        });
+      } catch {
+        // Location is only needed to draw the route. Pings can still run.
+      } finally {
+        clearTimeout(timer);
       }
+      if (!disposed) setState({ error: "Location unavailable" });
     })();
 
-    return () => controller.abort();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, []);
 
   return state;

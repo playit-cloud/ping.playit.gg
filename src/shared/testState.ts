@@ -39,5 +39,7 @@ export const normalizeSelectedTargetIndex = (
   }
 
   const target = pingTargets[selectedTargetIndex];
-  return target && results[target.id] ? selectedTargetIndex : undefined;
+  return target && results[target.id] && !results[target.id].error
+    ? selectedTargetIndex
+    : undefined;
 };

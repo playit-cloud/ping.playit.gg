@@ -212,8 +212,8 @@ const handleCreateShare = async (request: Request, env: Env) => {
     if (!clientIp && summary.clientIp) {
       clientIp = summary.clientIp;
     }
-    const { clientIp: _stripped, ...rest } = summary;
-    strippedResults[key] = rest;
+    strippedResults[key] = { ...summary };
+    delete strippedResults[key].clientIp;
   }
 
   const shareId = createShareId();
@@ -258,8 +258,9 @@ const handleGetShare = async (shareId: string, env: Env) => {
     return createErrorResponse("Stored share payload is invalid.", 500);
   }
 
-  const { clientIp: _ip, userLocation: _loc, ...publicSnapshot } = parsed;
-  return createJsonResponse(publicSnapshot);
+  delete parsed.clientIp;
+  delete parsed.userLocation;
+  return createJsonResponse(parsed);
 };
 
 export default {
