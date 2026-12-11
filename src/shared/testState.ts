@@ -1,15 +1,16 @@
-import type { PingResults } from "@/shared/shareTypes";
+import type { PingResults, PingSummary } from "@/shared/shareTypes";
 import pingTargets from "@/shared/pingTargets";
 
 export type TestState =
   | { type: "waiting" }
-  | { type: "running"; currentTargetIndex: number }
+  | { type: "running"; currentTargetIndex: number; sample?: PingSummary }
+  | { type: "stopped"; bestTargetIndex?: number; selectedTargetIndex?: number }
   | {
       type: "complete";
       bestTargetIndex: number;
       selectedTargetIndex: number | undefined;
     }
-  | { type: "all-failed" };
+  | { type: "all-failed"; dismissed?: boolean };
 
 export const getBestTargetIndex = (results: PingResults) => {
   let bestTargetIndex: number | undefined;

@@ -1,13 +1,12 @@
 import { ArrowUpRight } from "lucide-react";
 import Modal from "./Modal";
 import ShareResultPanel from "./ShareResultPanel";
-import { regionLabel } from "@/shared/formatRegion";
+import { regionLabel, serverCity } from "@/shared/formatRegion";
 import type { ShareState } from "@/shared/shareState";
 import type { PingResults, PingSummary } from "@/shared/shareTypes";
 
 type Props = {
   onClose: () => void;
-  onShare: () => void;
   pingResults: PingResults;
   shareState: ShareState;
   sharedCreatedAt?: string;
@@ -16,10 +15,14 @@ type Props = {
 function RouteSummary({
   title,
   result,
+  region,
 }: {
   title: string;
   result?: PingSummary;
+  region?: string;
 }) {
+  const city = serverCity(result);
+  const sameCity = region?.split(",")[0] === city;
   return (
     <div>
       <h3>{title}</h3>
@@ -29,7 +32,13 @@ function RouteSummary({
             {Math.round(result.latencyAvg)} <small>ms</small>
           </strong>
           <p>
-            {regionLabel(result.region)} · {result.dc}
+            {region && !sameCity && (
+              <>
+                {region}
+                <span className="route-divider"> · </span>
+              </>
+            )}
+            <span className="route-city">{sameCity ? region : city}</span>
           </p>
         </>
       ) : (
@@ -41,19 +50,19 @@ function RouteSummary({
 
 export default function TestResultsModal({
   onClose,
-  onShare,
   pingResults,
   shareState,
   sharedCreatedAt,
 }: Props) {
   const global = pingResults.GlobalAnycast;
-  const regional = Object.entries(pingResults)
-    .filter(([id, result]) => id !== "GlobalAnycast" && !result.error)
-    .map(([, result]) => result)
-    .sort((a, b) => a.latencyAvg - b.latencyAvg)[0];
+  const [regionalId, regional] =
+    Object.entries(pingResults)
+      .filter(([id, result]) => id !== "GlobalAnycast" && !result.error)
+      .sort(([, a], [, b]) => a.latencyAvg - b.latencyAvg)[0] ?? [];
+  const regionalName = regionalId && regionLabel(regionalId);
   const comparable = global && !global.error && regional;
   const savings = comparable
-    ? Math.round(global.latencyAvg - regional.latencyAvg)
+    ? Math.round(global.latencyAvg) - Math.round(regional.latencyAvg)
     : 0;
   const faster = savings > 0 && global.dc_id !== regional.dc_id;
   const globalEstimate = faster ? global.latencyAvg + regional.latencyAvg : 0;
@@ -69,7 +78,11 @@ export default function TestResultsModal({
       )}
       <div className="comparison">
         <RouteSummary title="Global Anycast" result={global} />
-        <RouteSummary title="Best regional" result={regional} />
+        <RouteSummary
+          title="Best regional"
+          result={regional}
+          region={regionalName}
+        />
       </div>
       {!comparable ? (
         <p>
@@ -102,8 +115,7 @@ export default function TestResultsModal({
               value={globalEstimate}
             />
             <p>
-              {regionLabel(regional.region)} · Premium{" "}
-              <b>{Math.round(regionalEstimate)} ms</b>
+              {regionalName} · Premium <b>{Math.round(regionalEstimate)} ms</b>
             </p>
             <progress
               aria-label="Regional estimate"
@@ -114,8 +126,11 @@ export default function TestResultsModal({
         </>
       ) : (
         <p>
-          Global Anycast already connects to the fastest server or matches the
-          best regional ping.
+          {global.dc_id === regional.dc_id
+            ? "Global Anycast and the best regional route reached the same server."
+            : savings < 0
+              ? `Global Anycast measured ${-savings} ms lower ping than the best regional route.`
+              : "Global Anycast matched the best regional ping."}
         </p>
       )}
       <p>
@@ -129,7 +144,7 @@ export default function TestResultsModal({
           Learn more <ArrowUpRight />
         </a>
       </p>
-      <ShareResultPanel onShare={onShare} shareState={shareState} />
+      <ShareResultPanel shareState={shareState} />
     </Modal>
   );
 }

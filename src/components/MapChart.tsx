@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Globe2, Maximize, Minus, Plus } from "lucide-react";
 import {
   ComposableMap,
@@ -8,7 +8,7 @@ import {
   type Point,
 } from "react-simple-maps";
 import datacenters from "@/shared/pingDcs";
-import { formatRegion } from "@/shared/formatRegion";
+import { cityLabel } from "@/shared/formatRegion";
 import type { PingResults } from "@/shared/shareTypes";
 
 const center: Point = [0, 13];
@@ -20,10 +20,6 @@ const servers = datacenters.filter(
         location[0] === dc.location[0] && location[1] === dc.location[1],
     ) === index,
 );
-
-function city(name: string) {
-  return formatRegion(name.replace(/(Ca|\d+)$/, ""));
-}
 
 function arc([x, y]: Point, [tx, ty]: Point) {
   const lift = Math.min(140, Math.hypot(tx - x, ty - y) * 0.4);
@@ -60,6 +56,7 @@ type Props = {
   userLocation?: Point;
   locationError?: string;
   focusedId?: number;
+  followSelection: boolean;
   pingResults: PingResults;
 };
 
@@ -67,10 +64,21 @@ export default function MapChart({
   userLocation,
   locationError,
   focusedId,
+  followSelection,
   pingResults,
 }: Props) {
   const [view, setView] = useState(initialView);
   const focused = datacenters.find((dc) => dc.id === focusedId);
+  useEffect(() => {
+    if (followSelection && focused) {
+      setView((current) =>
+        current.zoom > 1
+          ? { ...current, coordinates: focused.location }
+          : current,
+      );
+    }
+  }, [followSelection, focused]);
+
   const reached = new Set(
     Object.values(pingResults)
       .filter((r) => !r.error)
@@ -86,12 +94,22 @@ export default function MapChart({
         <button
           aria-label="Zoom in"
           disabled={view.zoom >= 4}
-          onClick={() => setView({ ...view, zoom: view.zoom * 2 })}
+          title="Zoom in"
+          onClick={() =>
+            setView({
+              coordinates:
+                view.zoom === 1 && focused
+                  ? focused.location
+                  : view.coordinates,
+              zoom: Math.min(view.zoom * 2, 4),
+            })
+          }
         >
           <Plus />
         </button>
         <button
           aria-label="Zoom out"
+          title="Zoom out"
           disabled={view.zoom <= 1}
           onClick={() =>
             setView(
@@ -101,7 +119,12 @@ export default function MapChart({
         >
           <Minus />
         </button>
-        <button aria-label="Reset map" onClick={() => setView(initialView)}>
+        <button
+          aria-label="Reset map"
+          title="Reset map"
+          disabled={view.zoom === 1}
+          onClick={() => setView(initialView)}
+        >
           <Maximize />
         </button>
       </div>
@@ -112,7 +135,7 @@ export default function MapChart({
         role="img"
         aria-label={
           focused
-            ? `Active server in ${city(focused.name)}`
+            ? `Active server in ${cityLabel(focused.name)}`
             : "Playit server locations"
         }
         projectionConfig={{ scale: 179, center }}
@@ -233,7 +256,7 @@ function Routes({
           key={dc.id}
           transform={`translate(${projection(dc.location)}) scale(${1 / zoom})`}
         >
-          <title>{city(dc.name)}</title>
+          <title>{cityLabel(dc.name)}</title>
           <ServerMarker />
         </g>
       ))}
@@ -263,7 +286,7 @@ function Routes({
           />
           <ServerMarker />
           <text y={labelBelow ? 39 : -25} textAnchor="middle">
-            {city(focused.name)}
+            {cityLabel(focused.name)}
           </text>
         </g>
       )}
