@@ -34,7 +34,17 @@ export default function AppShell({ actions, shared, children }: Props) {
       </header>
       <main className="container-width">
         <div className="intro">
-          <h1>{shared ? "Shared results" : "Latency test"}</h1>
+          <h1>
+            {shared ? (
+              <>
+                Shared <span>results</span>
+              </>
+            ) : (
+              <>
+                Latency <span>test</span>
+              </>
+            )}
+          </h1>
           <p>
             {shared
               ? "Saved measurements from a playit.gg latency test."

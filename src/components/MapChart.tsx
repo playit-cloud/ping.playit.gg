@@ -30,6 +30,19 @@ function arc([x, y]: Point, [tx, ty]: Point) {
   return `M${x},${y} Q${(x + tx) / 2},${Math.min(y, ty) - lift} ${tx},${ty}`;
 }
 
+function Heart() {
+  return (
+    <path
+      className="heart"
+      d="M-10 -8h6v2h2v2h4v-2h2v-2h6v2h2v8h-2v2H8v2H6v2H4v2H2v2h-4v-2h-2V8h-2V6h-2V4h-2V2h-2v-8h2z"
+    />
+  );
+}
+
+function ServerMarker() {
+  return <path className="server" d="M0 -6 6 0 0 6 -6 0Z" />;
+}
+
 const Land = memo(function Land() {
   return (
     <Geographies geography="/features.json" fill="url(#land-dots)">
@@ -112,7 +125,8 @@ export default function MapChart({
             height="5"
             patternUnits="userSpaceOnUse"
           >
-            <circle cx="2.5" cy="2.5" r="1.6" fill="#5d6e8b" />
+            <rect width="5" height="5" fill="#16365e" />
+            <circle cx="2.5" cy="2.5" r="1.25" fill="#35629a" />
           </pattern>
         </defs>
         <ZoomableGroup
@@ -141,10 +155,27 @@ export default function MapChart({
       </ComposableMap>
       <ul className="legend">
         {(userLocation || locationError) && (
-          <li className="origin">{locationError || "Your location"}</li>
+          <li>
+            {userLocation && (
+              <svg viewBox="-12 -10 24 24" aria-hidden className="origin">
+                <Heart />
+              </svg>
+            )}
+            {locationError || "Your location"}
+          </li>
         )}
-        <li className="destination">Active server</li>
-        <li>Server location</li>
+        <li>
+          <svg viewBox="-8 -8 16 16" aria-hidden className="destination">
+            <ServerMarker />
+          </svg>
+          Active server
+        </li>
+        <li>
+          <svg viewBox="-8 -8 16 16" aria-hidden>
+            <ServerMarker />
+          </svg>
+          Server location
+        </li>
       </ul>
     </div>
   );
@@ -166,6 +197,13 @@ function Routes({
   const destination = focused && projection(focused.location);
   const labelBelow =
     origin && destination && Math.abs(origin[0] - destination[0]) < 105;
+  // At city scale the client and server can occupy the same point.
+  // Move the heart into the "You" label when the server would cover it.
+  const overlap =
+    origin &&
+    destination &&
+    Math.hypot(origin[0] - destination[0], origin[1] - destination[1]) * zoom <
+      36;
   return (
     <>
       {origin &&
@@ -176,7 +214,7 @@ function Routes({
               key={dc.id}
               d={arc(origin, projection(dc.location)!)}
               fill="none"
-              stroke="#ff984b"
+              stroke="var(--accent-hover)"
               strokeOpacity=".34"
               strokeWidth="1.35"
               vectorEffect="non-scaling-stroke"
@@ -187,8 +225,6 @@ function Routes({
           className="route"
           d={arc(origin, destination)}
           fill="none"
-          stroke="#ff882f"
-          strokeWidth="2"
           vectorEffect="non-scaling-stroke"
         />
       )}
@@ -198,17 +234,15 @@ function Routes({
           transform={`translate(${projection(dc.location)}) scale(${1 / zoom})`}
         >
           <title>{city(dc.name)}</title>
-          <circle r="8" fill="#92a8cf" opacity=".22" />
-          <circle r="4.6" fill="#c1d2ec" stroke="#293444" strokeWidth="1.5" />
+          <ServerMarker />
         </g>
       ))}
       {origin && (
         <g
           transform={`translate(${origin}) scale(${1 / zoom})`}
-          className="origin"
+          className={overlap ? "origin nearby" : "origin"}
         >
-          <circle r="20" fill="currentColor" opacity=".19" />
-          <circle r="8" fill="currentColor" stroke="white" strokeWidth="2" />
+          <Heart />
           <text y="-23" textAnchor="middle">
             You
           </text>
@@ -227,7 +261,7 @@ function Routes({
             stroke="currentColor"
             strokeWidth="1.5"
           />
-          <circle r="7" fill="currentColor" stroke="#fff1db" strokeWidth="2" />
+          <ServerMarker />
           <text y={labelBelow ? 39 : -25} textAnchor="middle">
             {city(focused.name)}
           </text>

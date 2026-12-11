@@ -243,6 +243,12 @@ test("completed test keeps the selected route on the map", async ({
     "Test complete · North America",
   );
   await expect(page.locator(".rsm-geographies path").first()).toBeAttached();
+  // The fixture's fastest server is in the same city as the test client.
+  const client = await page.locator(".rsm-svg .heart").boundingBox();
+  const server = await page
+    .locator(".rsm-svg .destination .server")
+    .boundingBox();
+  expect(client!.y + client!.height).toBeLessThan(server!.y);
   await page.screenshot({ path: testInfo.outputPath("complete.png") });
   await page.getByRole("button", { name: /Japan/ }).click();
   await expect(page.getByRole("status")).toContainText("Test complete · Japan");
