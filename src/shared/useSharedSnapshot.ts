@@ -6,16 +6,17 @@ type SharedSnapshotState =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "ready"; snapshot: ShareSnapshot }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string; retry: () => void };
 
 export function useSharedSnapshot(shareId?: string) {
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SharedSnapshotState>(
     shareId ? { status: "loading" } : { status: "idle" },
   );
 
   useEffect(() => {
     if (!shareId) {
-      setState({ status: "error", message: "Missing share id." });
+      setState({ status: "idle" });
       return;
     }
 
@@ -26,7 +27,7 @@ export function useSharedSnapshot(shareId?: string) {
       try {
         const snapshot = await getSharedSnapshot(shareId, controller.signal);
         setState({ status: "ready", snapshot });
-      } catch (error) {
+      } catch {
         if (controller.signal.aborted) {
           return;
         }
@@ -34,15 +35,14 @@ export function useSharedSnapshot(shareId?: string) {
         setState({
           status: "error",
           message:
-            error instanceof Error
-              ? error.message
-              : "Failed to load shared result.",
+            "This link may be incorrect or the results may be unavailable. Check the link or try again.",
+          retry: () => setAttempt((value) => value + 1),
         });
       }
     })();
 
     return () => controller.abort();
-  }, [shareId]);
+  }, [shareId, attempt]);
 
   return state;
 }

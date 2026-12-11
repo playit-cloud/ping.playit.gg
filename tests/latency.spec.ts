@@ -17,7 +17,7 @@ const fixtures = pingTargets.map(({ id, target }, i) => {
     id,
     host: target.slice(2),
     result: {
-      dc: dc.name,
+      dc: dc.name.replace(/([a-z])([A-Z0-9])/g, "$1-$2").toLowerCase(),
       dc_id: dc.id,
       region: dc.region,
       latencyAvg: times[i],
@@ -272,4 +272,161 @@ test("completed test keeps the selected route on the map", async ({
   await expect(page.getByRole("status")).toContainText(
     "Shared results · North America",
   );
+});
+
+test("stopping keeps only finished regions available for inspection", async ({
+  page,
+}) => {
+  await simulatePings(page, "Australia");
+  await page.goto("/");
+  await expect(page.getByRole("status")).toContainText("Testing Australia");
+  const progress = page.getByRole("progressbar", { name: "Regions tested" });
+  await expect(progress).toHaveAttribute("value", "21");
+  await page.getByRole("button", { name: "Stop test" }).click();
+  await expect(progress).toHaveAttribute("value", "21");
+  await expect(page.getByRole("button", { name: /Australia/ })).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: /Australia/ }),
+  ).not.toContainText("222");
+  await page.getByRole("button", { name: /Japan/ }).click();
+  await expect(page.getByRole("status")).toHaveText("Test stopped · Japan");
+  await expect(page.getByRole("button", { name: "View results" })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Run again" }).click();
+  await expect(page.getByRole("status")).toContainText("Testing Australia");
+});
+
+test("a zoomed map follows selection and search restores focus", async ({
+  page,
+}) => {
+  await page.goto("/shared/example12345");
+  await expect(page.getByRole("status")).toContainText("North America");
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  const search = page.getByRole("button", { name: "Search regions" });
+  await search.click();
+  await page.getByRole("searchbox").fill("  TOKYO ");
+  await expect(page.locator(".region-row")).toHaveCount(1);
+  await page.getByRole("button", { name: /Japan/ }).click();
+  const marker = page.locator(".rsm-svg .destination .server");
+  await expect(marker).toBeInViewport();
+  await expect(page.locator(".destination text")).toHaveText("Tokyo");
+  await page.getByRole("searchbox").press("Escape");
+  await expect(search).toBeFocused();
+  await expect(page.locator(".region-row")).toHaveCount(pingTargets.length);
+});
+
+test("a failed share can be retried and copied manually", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+  });
+  await simulatePings(page);
+  await page.route("**/api/share", (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "View results" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Couldn’t create a share link");
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await dialog.getByRole("button", { name: "Copy link" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("manually");
+  const input = dialog.getByLabel("Link to results");
+  await expect(input).toBeFocused();
+  expect(
+    await input.evaluate((element: HTMLInputElement) =>
+      element.value.slice(element.selectionStart!, element.selectionEnd!),
+    ),
+  ).toBe("https://ping.playit.gg/shared/example12345");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(
+    page.getByRole("button", { name: "View results" }),
+  ).toBeFocused();
+});
+
+test("missing shared results offer recovery without an empty dashboard", async ({
+  page,
+}) => {
+  await page.route("**/api/share/example12345", (route) =>
+    route.fulfill({ status: 404 }),
+  );
+  await page.goto("/shared/example12345");
+  await expect(page.getByRole("alert")).toContainText(
+    "Couldn’t load shared results",
+  );
+  await expect(page.locator(".region-row")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Run test" })).toBeEnabled();
+  await page.route("**/api/share/example12345", (route) =>
+    route.fulfill({
+      json: {
+        version: 1,
+        createdAt: "2026-12-01T12:00:00Z",
+        pingResults: { GlobalAnycast: fixtures[0].result },
+      },
+    }),
+  );
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Shared results · Global Anycast",
+  );
+});
+
+test("slow location lookup doesn't block testing or move the mobile layout", async ({
+  page,
+}, testInfo) => {
+  if (testInfo.project.name === "mobile") {
+    await page.setViewportSize({ width: 320, height: 640 });
+  }
+  await page.route("**/api/info", async (route) => {
+    await page.waitForEvent("close");
+    await route.abort();
+  });
+  await simulatePings(page, "GlobalAnycast");
+  await page.goto("/");
+  await expect(page.getByRole("status")).toContainText(
+    "Testing Global Anycast",
+    { timeout: 3000 },
+  );
+  await page.evaluate(() => document.fonts.ready);
+  const map = page.locator(".network-map");
+  const top = (await map.boundingBox())!.y;
+  await page.getByRole("button", { name: "Stop test" }).click();
+  await expect(page.getByRole("status")).toHaveText("Test stopped");
+  await expect(page.getByRole("progressbar")).toHaveAttribute("value", "0");
+  await expect(page.locator(".region-row:enabled")).toHaveCount(0);
+  expect((await map.boundingBox())!.y).toBe(top);
+});
+
+test("completed results fit small screens", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  await page.setViewportSize(
+    isMobile ? { width: 320, height: 640 } : { width: 960, height: 680 },
+  );
+  await simulatePings(page);
+  await page.goto("/");
+  await expect(page.getByRole("status")).toContainText("Test complete");
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({
+    path: testInfo.outputPath("narrow.png"),
+    fullPage: true,
+  });
+  await expect(page.locator(".region-list")).toHaveJSProperty(
+    "scrollWidth",
+    await page.locator(".region-list").evaluate((list) => list.clientWidth),
+  );
+  await page.getByRole("button", { name: "View results" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("North America");
+  await expect(dialog.locator(".route-city")).toHaveText([
+    "Chicago",
+    "New York",
+  ]);
+  await dialog.screenshot({ path: testInfo.outputPath("narrow-dialog.png") });
+  expect(
+    await dialog.evaluate(
+      (element) => element.scrollWidth - element.clientWidth,
+    ),
+  ).toBe(0);
 });

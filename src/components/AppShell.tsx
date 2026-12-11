@@ -47,8 +47,8 @@ export default function AppShell({ actions, shared, children }: Props) {
           </h1>
           <p>
             {shared
-              ? "Saved measurements from a playit.gg latency test."
-              : "Find the fastest playit.gg region for your connection."}
+              ? "Saved results from a playit.gg latency test."
+              : "Find your fastest playit.gg region."}
           </p>
           <div className="actions">{actions}</div>
         </div>

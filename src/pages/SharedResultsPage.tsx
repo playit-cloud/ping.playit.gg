@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import PingExperienceLayout from "@/components/PingExperienceLayout";
 import { usePingSession } from "@/shared/usePingSession";
-import { useShareLinkState } from "@/shared/useShareLinkState";
+import { buildShareLocation } from "@/api/shareResults";
 import { useSharedSnapshot } from "@/shared/useSharedSnapshot";
 
 export default function SharedResultsPage() {
@@ -10,17 +10,13 @@ export default function SharedResultsPage() {
   const navigate = useNavigate();
   const session = usePingSession();
   const { applySnapshot } = session;
-  const { markLoadedShare, shareState, handleShare } = useShareLinkState({
-    getPayload: () => null,
-  });
   const shared = useSharedSnapshot(shareId);
 
   useEffect(() => {
     if (shared.status === "ready" && shareId) {
       applySnapshot(shared.snapshot);
-      markLoadedShare(shareId);
     }
-  }, [applySnapshot, markLoadedShare, shareId, shared]);
+  }, [applySnapshot, shareId, shared]);
 
   return (
     <PingExperienceLayout
@@ -29,8 +25,11 @@ export default function SharedResultsPage() {
         shared.status === "ready" ? shared.snapshot.userLocation : undefined
       }
       shared={shared}
-      shareState={shareState}
-      onShare={handleShare}
+      shareState={
+        shareId
+          ? { status: "ready", url: buildShareLocation(shareId).toString() }
+          : { status: "idle" }
+      }
       onRun={() => navigate("/")}
     />
   );

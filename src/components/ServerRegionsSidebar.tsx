@@ -8,7 +8,7 @@ import {
   X,
 } from "lucide-react";
 import pingTargets from "@/shared/pingTargets";
-import { formatRegion, regionLabel } from "@/shared/formatRegion";
+import { formatRegion, regionLabel, serverCity } from "@/shared/formatRegion";
 import type { PingResults } from "@/shared/shareTypes";
 import type { TestState } from "@/shared/testState";
 import RegionIcon from "./RegionIcon";
@@ -37,8 +37,10 @@ export default function ServerRegionsSidebar({
   const list = useRef<HTMLDivElement>(null);
   const runningIndex =
     testState.type === "running" ? testState.currentTargetIndex : undefined;
-  const complete = testState.type === "complete";
-  const focusedIndex = complete
+  const selectable =
+    testState.type === "complete" || testState.type === "stopped";
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const focusedIndex = selectable
     ? (testState.selectedTargetIndex ?? testState.bestTargetIndex)
     : runningIndex;
 
@@ -54,18 +56,25 @@ export default function ServerRegionsSidebar({
         row.offsetTop + row.offsetHeight >
           container.scrollTop + container.clientHeight
       ) {
-        container.scrollTop = row.offsetTop - container.clientHeight / 2;
+        container.scrollTop = Math.max(
+          0,
+          row.offsetTop -
+            Math.floor(container.clientHeight / row.offsetHeight / 2) *
+              row.offsetHeight,
+        );
       }
     });
     observer.observe(container);
     return () => observer.disconnect();
   }, [focusedIndex, sort, query]);
 
+  const search = query?.trim().toLowerCase();
   const visible = rows.filter(
     (row) =>
-      !query ||
-      formatRegion(row.id).toLowerCase().includes(query.toLowerCase()) ||
-      row.name.toLowerCase().includes(query.toLowerCase()),
+      !search ||
+      formatRegion(row.id).toLowerCase().includes(search) ||
+      row.name.toLowerCase().includes(search) ||
+      serverCity(pingResults[row.id]).toLowerCase().includes(search),
   );
   if (sort) {
     const { key, direction } = sort;
@@ -89,17 +98,22 @@ export default function ServerRegionsSidebar({
         ) : (
           <input
             type="search"
-            placeholder="Search regions"
+            placeholder="Search by region or city"
             aria-label="Search regions"
             autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") setQuery(undefined);
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setQuery(undefined);
+                searchButton.current?.focus();
+              }
             }}
           />
         )}
         <button
+          ref={searchButton}
           className="icon-button"
           aria-label={query === undefined ? "Search regions" : "Close search"}
           onClick={() => setQuery(query === undefined ? "" : undefined)}
@@ -119,6 +133,13 @@ export default function ServerRegionsSidebar({
             <button
               key={key}
               aria-pressed={current}
+              aria-description={
+                current
+                  ? sort.direction === 1
+                    ? "Sorted ascending"
+                    : "Sorted descending"
+                  : undefined
+              }
               onClick={() => {
                 setSort(
                   current && sort.direction === -1
@@ -128,7 +149,16 @@ export default function ServerRegionsSidebar({
                 if (list.current) list.current.scrollTop = 0;
               }}
             >
-              {columns[key]} <Icon />
+              <span>
+                {columns[key]}
+                {key !== "name" && (
+                  <span className="column-unit" aria-hidden>
+                    {" "}
+                    (ms)
+                  </span>
+                )}
+              </span>
+              <Icon />
             </button>
           );
         })}
@@ -143,25 +173,22 @@ export default function ServerRegionsSidebar({
         {visible.map(({ index, id, name }) => {
           const result = pingResults[id];
           const active = index === runningIndex;
-          const selected =
-            complete &&
-            (testState.selectedTargetIndex ?? testState.bestTargetIndex) ===
-              index;
-          const best = complete && testState.bestTargetIndex === index;
+          const selected = selectable && focusedIndex === index;
+          const best = selectable && testState.bestTargetIndex === index;
           const ping =
             result && !result.error ? Math.round(result.latencyAvg) : undefined;
           return (
             <button
               key={id}
-              disabled={!complete || ping === undefined}
+              disabled={!selectable || ping === undefined}
               className={`region-grid region-row ${active ? "testing" : ""}`}
               aria-pressed={selected}
-              title={result?.error || result?.dc || formatRegion(id)}
+              title={result?.error || serverCity(result) || formatRegion(id)}
               onClick={() => onSelectTarget(index)}
             >
               <span className="region-name">
                 <RegionIcon id={id} />
-                {name}
+                <span>{name}</span>
                 {best && <Trophy aria-label="Best region" size={15} />}
               </span>
               {result?.error ? (

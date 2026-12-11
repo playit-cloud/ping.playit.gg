@@ -36,11 +36,13 @@ export function usePingSession(autoStart = false) {
     );
   }, []);
 
-  const resetToWaiting = useCallback(() => {
+  const stopTest = () => {
     testController.current?.abort();
-    setTestState({ type: "waiting" });
-    setShowResults(false);
-  }, []);
+    setTestState({
+      type: "stopped",
+      bestTargetIndex: getBestTargetIndex(pingResults),
+    });
+  };
 
   const startTest = useCallback(async () => {
     testController.current?.abort();
@@ -57,7 +59,11 @@ export function usePingSession(autoStart = false) {
           signal,
           onUpdate: (summary) => {
             if (!signal.aborted) {
-              setPingResults({ ...results, [target.id]: { ...summary } });
+              setTestState({
+                type: "running",
+                currentTargetIndex: index,
+                sample: { ...summary },
+              });
             }
           },
         });
@@ -94,24 +100,39 @@ export function usePingSession(autoStart = false) {
 
   const toggleSelectedTarget = useCallback((index: number) => {
     setTestState((state) =>
-      state.type === "complete"
+      state.type === "complete" || state.type === "stopped"
         ? {
             ...state,
             selectedTargetIndex:
-              state.selectedTargetIndex === index ? undefined : index,
+              state.selectedTargetIndex === index ||
+              state.bestTargetIndex === index
+                ? undefined
+                : index,
           }
         : state,
     );
   }, []);
 
   return {
-    pingResults,
+    // Only finalized measurements can win, survive a stop, or be shared.
+    pingResults:
+      testState.type === "running" && testState.sample
+        ? {
+            ...pingResults,
+            [pingTargets[testState.currentTargetIndex].id]: testState.sample,
+          }
+        : pingResults,
+    bestTargetIndex:
+      testState.type === "complete" || testState.type === "stopped"
+        ? testState.bestTargetIndex
+        : getBestTargetIndex(pingResults),
     testState,
     showResults,
     setShowResults,
     startTest,
-    stopTest: resetToWaiting,
-    dismissAllFailed: resetToWaiting,
+    stopTest,
+    dismissAllFailed: () =>
+      setTestState({ type: "all-failed", dismissed: true }),
     toggleSelectedTarget,
     applySnapshot,
   };

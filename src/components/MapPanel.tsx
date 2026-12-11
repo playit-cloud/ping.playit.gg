@@ -3,15 +3,15 @@ import MapChart from "./MapChart";
 import { regionLabel } from "@/shared/formatRegion";
 import pingTargets from "@/shared/pingTargets";
 import type { PingResults } from "@/shared/shareTypes";
-import { getBestTargetIndex, type TestState } from "@/shared/testState";
-import type { useSharedSnapshot } from "@/shared/useSharedSnapshot";
+import type { TestState } from "@/shared/testState";
 
 type Props = {
   userLocation?: [number, number];
   locationError?: string;
   pingResults: PingResults;
   testState: TestState;
-  shared?: ReturnType<typeof useSharedSnapshot>;
+  shared: boolean;
+  bestIndex?: number;
 };
 
 export default function MapPanel({
@@ -20,28 +20,27 @@ export default function MapPanel({
   pingResults,
   testState,
   shared,
+  bestIndex,
 }: Props) {
   const running = testState.type === "running";
   const complete = testState.type === "complete";
-  const bestIndex = complete
-    ? testState.bestTargetIndex
-    : getBestTargetIndex(pingResults);
+  const stopped = testState.type === "stopped";
   const best = bestIndex === undefined ? undefined : pingTargets[bestIndex];
   const active = running
     ? pingTargets[testState.currentTargetIndex]
-    : complete && testState.selectedTargetIndex !== undefined
+    : (complete || stopped) && testState.selectedTargetIndex !== undefined
       ? pingTargets[testState.selectedTargetIndex]
       : best;
   const result = active && pingResults[active.id];
   const measured = result && !result.error ? result : undefined;
   const count = running
-    ? testState.currentTargetIndex + 1
+    ? testState.currentTargetIndex
     : Object.keys(pingResults).length;
   const activeName = active ? regionLabel(active.name) : "";
-  let title = count ? "Test stopped" : "Ready to test";
-  if (shared?.status === "error") title = shared.message;
-  else if (shared?.status === "loading") title = "Loading results…";
-  else if (running) title = `Testing ${activeName}…`;
+  let title = "Starting test…";
+  if (running) title = `Testing ${activeName}…`;
+  else if (stopped)
+    title = active ? `Test stopped · ${activeName}` : "Test stopped";
   else if (complete)
     title = `${shared ? "Shared results" : "Test complete"} · ${activeName}`;
   else if (testState.type === "all-failed") title = "No servers reached";
@@ -52,6 +51,7 @@ export default function MapPanel({
         userLocation={userLocation}
         locationError={locationError}
         focusedId={measured?.dc_id}
+        followSelection={complete || stopped}
         pingResults={pingResults}
       />
       <div className="readings panel">
@@ -69,14 +69,18 @@ export default function MapPanel({
             {complete && <CheckCircle2 className="success" />}
             {title}
           </h2>
-          {shared?.status !== "error" && (
-            <span>
-              <b>{count}</b> / {pingTargets.length} regions
-            </span>
-          )}
+          <span>
+            <b>{count}</b> / {pingTargets.length}{" "}
+            <span className="count-unit">regions</span>
+          </span>
         </div>
         <progress
           aria-label="Regions tested"
+          className={
+            stopped || testState.type === "all-failed"
+              ? "incomplete"
+              : undefined
+          }
           value={count}
           max={pingTargets.length}
         />
@@ -101,7 +105,7 @@ export default function MapPanel({
           </div>
           <div>
             <dt>
-              <Trophy /> Best region
+              <Trophy /> {running || stopped ? "Best so far" : "Best region"}
             </dt>
             <dd>{best ? regionLabel(best.name) : "—"}</dd>
           </div>

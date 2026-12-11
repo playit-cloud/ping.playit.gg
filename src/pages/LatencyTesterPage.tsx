@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import PingExperienceLayout from "@/components/PingExperienceLayout";
 import { usePingSession } from "@/shared/usePingSession";
 import { useShareLinkState } from "@/shared/useShareLinkState";
@@ -6,29 +5,19 @@ import { useUserLocation } from "@/shared/useUserLocation";
 
 export default function LatencyTesterPage() {
   const { userLocation, error } = useUserLocation();
-  const session = usePingSession(Boolean(userLocation || error));
+  const session = usePingSession(true);
   const { testState, pingResults } = session;
-  const { saveShare, resetShareState, shareState, handleShare } =
-    useShareLinkState({
-      getPayload: () =>
-        testState.type === "complete"
-          ? {
-              clientIp: Object.values(pingResults)[0]?.clientIp,
-              pingResults,
-              bestTargetIndex: testState.bestTargetIndex,
-              selectedTargetIndex: testState.selectedTargetIndex,
-              userLocation,
-            }
-          : null,
-    });
-
-  useEffect(() => {
-    if (testState.type === "complete" && shareState.status === "idle") {
-      void saveShare();
-    } else if (testState.type === "running" && shareState.status !== "idle") {
-      resetShareState();
-    }
-  }, [testState.type, shareState.status, saveShare, resetShareState]);
+  const shareState = useShareLinkState(
+    testState.type === "complete"
+      ? {
+          clientIp: Object.values(pingResults)[0]?.clientIp,
+          pingResults,
+          bestTargetIndex: testState.bestTargetIndex,
+          selectedTargetIndex: testState.selectedTargetIndex,
+          userLocation,
+        }
+      : null,
+  );
 
   return (
     <PingExperienceLayout
@@ -36,7 +25,6 @@ export default function LatencyTesterPage() {
       userLocation={userLocation}
       locationError={error}
       shareState={shareState}
-      onShare={handleShare}
       onRun={session.startTest}
     />
   );
